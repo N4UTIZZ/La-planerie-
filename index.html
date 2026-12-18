@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>la planerie 🍾🚬</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#120a1f;--card:#1e1230;--acc:#9dff3c;--pink:#ff3ea5;--amb:#ffb020;--txt:#f3ecff;--mut:#a595c4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.4 Rubik,system-ui,sans-serif;min-height:100vh;overflow-x:hidden}
+.smoke{position:fixed;inset:0;z-index:-1;overflow:hidden}
+.smoke i{position:absolute;border-radius:50%;filter:blur(70px);opacity:.35;animation:drift 18s ease-in-out infinite alternate}
+.smoke i:nth-child(1){width:340px;height:340px;background:#7a2cff;left:-80px;top:10%}
+.smoke i:nth-child(2){width:300px;height:300px;background:var(--pink);right:-90px;top:45%;animation-delay:-6s}
+.smoke i:nth-child(3){width:280px;height:280px;background:#2aff8a;left:30%;bottom:-100px;animation-delay:-11s;opacity:.22}
+@keyframes drift{to{transform:translate(60px,-80px) scale(1.25)}}
+@media(prefers-reduced-motion:reduce){.smoke i{animation:none}}
+main{max-width:520px;margin:0 auto;padding:20px 16px 60px}
+h1{font:400 clamp(34px,11vw,52px)/1 Bungee,Impact,sans-serif;margin:10px 0 4px;color:var(--acc);text-shadow:3px 3px 0 var(--pink)}
+.sub{color:var(--mut);margin:0 0 20px}
+.card{background:var(--card);border:2px solid #3a2760;border-radius:18px;padding:16px;margin:14px 0}
+.card h2{font:400 20px Bungee,Impact,sans-serif;margin:0 0 10px;color:var(--amb)}
+input,select,textarea{width:100%;background:#120a1f;color:var(--txt);border:2px solid #3a2760;border-radius:12px;padding:12px;font:inherit;margin:5px 0}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+button{font:400 16px Bungee,Impact,sans-serif;background:var(--acc);color:#120a1f;border:0;border-radius:12px;padding:12px 16px;margin:5px 4px 5px 0;cursor:pointer}
+button.alt{background:var(--pink);color:#fff}
+button.ghost{background:transparent;color:var(--mut);border:2px solid #3a2760}
+button:active{transform:scale(.96)}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}
+.p{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px dashed #3a2760}
+.p:first-of-type{border-top:0}
+.p img,.big{width:64px;height:64px;object-fit:cover;border-radius:12px;background:#120a1f}
+.big{width:100%;height:auto;max-height:300px}
+.mut{color:var(--mut);font-size:14px}
+.tag{display:inline-block;background:#3a2760;border-radius:99px;padding:2px 10px;font-size:13px;margin:2px}
+.reveal{text-align:center;padding:10px}.reveal b{font:400 32px Bungee,Impact,sans-serif;color:var(--pink)}
+.avg{font:400 30px Bungee,Impact,sans-serif;color:var(--acc)}
+.err{color:#ff7a7a}
+</style>
+</head>
+<body>
+<div class="smoke"><i></i><i></i><i></i></div>
+<main id="app"></main>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+/* ====== CONFIG FIREBASE : colle ici ta config (Firebase > Paramètres du projet > Ton app web).
+   Laisse vide = mode démo local (un seul appareil). ====== */
+const FIREBASE_CONFIG = null;
+/* ex: {apiKey:"...",authDomain:"...",projectId:"...",appId:"..."} */
+
+const app=document.getElementById('app');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let db=null,unsub=null,room=null,D=null,me=localStorage.getItem('pl_me')||'',isAdmin=false,shown=false,msg='';
+if(FIREBASE_CONFIG){firebase.initializeApp(FIREBASE_CONFIG);db=firebase.firestore();}
+
+/* ---------- stockage ---------- */
+const ref=c=>db.collection('planerie').doc(c);
+async function load(c){
+  if(db){const s=await ref(c).get();return s.exists?s.data():null}
+  const v=localStorage.getItem('pl_room_'+c);return v?JSON.parse(v):null;
+}
+async function save(c,d){
+  if(db)return ref(c).set(d);
+  localStorage.setItem('pl_room_'+c,JSON.stringify(d));
+}
+async function update(fn){
+  const d=await load(room);fn(d);await save(room,d);D=d;render();
+}
+function listen(c){
+  if(unsub)unsub();
+  if(db){unsub=ref(c).onSnapshot(s=>{if(s.exists){D=s.data();render()}});}
+  else{const t=setInterval(async()=>{const d=await load(c);if(JSON.stringify(d)!==JSON.stringify(D)){D=d;render()}},2000);unsub=()=>clearInterval(t);}
+}
+
+/* ---------- accueil ---------- */
+function home(){
+  app.innerHTML=`<h1>la planerie 🍾🚬</h1><p class="sub">Secret Santa entre potes. Tirage au sort, budget, wishlist.</p>
+  ${db?'':'<p class="mut">⚠️ Mode démo local : colle ta config Firebase pour jouer à plusieurs.</p>'}
+  <div class="card"><h2>Entrer dans la planerie</h2>
+  <input id="code" placeholder="Nom de la planerie (ex: noel-2026)" value="${esc(localStorage.getItem('pl_code')||'')}">
+  <input id="pin" type="password" placeholder="Code admin (création ou admin)">
+  <p class="err">${esc(msg)}</p>
+  <button id="join">Rejoindre 🌿</button><button class="alt" id="create">Créer 🍾</button></div>`;
+  join.onclick=()=>enter(false);create.onclick=()=>enter(true);
+}
+async function enter(create){
+  const c=code.value.trim().toLowerCase().replace(/[^a-z0-9-]/g,'-'),p=pin.value.trim();
+  if(!c){msg='Mets un nom de planerie.';return home()}
+  let d=await load(c);
+  if(create){
+    if(d){msg='Ce nom existe déjà.';return home()}
+    if(p.length<3){msg='Choisis un code admin (3 caractères min).';return home()}
+    d={pin:p,max:20,started:false,players:{},forced:[],assign:{}};await save(c,d);
+  }else if(!d){msg="Cette planerie n'existe pas.";return home()}
+  isAdmin=d.pin===p&&p!=='';msg='';room=c;D=d;localStorage.setItem('pl_code',c);listen(c);render();
+}
+
+/* ---------- photo ---------- */
+function compress(file){return new Promise(res=>{
+  const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{
+    const k=Math.min(1,360/Math.max(im.width,im.height)),cv=document.createElement('canvas');
+    cv.width=im.width*k;cv.height=im.height*k;cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);
+    res(cv.toDataURL('image/jpeg',.6))};im.src=r.result};r.readAsDataURL(file)});}
+
+/* ---------- tirage ---------- */
+function draw(){
+  const names=Object.keys(D.players);
+  if(names.length<3)return 'Il faut au moins 3 joueurs.';
+  const f={};for(const [a,b] of D.forced){
+    if(a===b)return `${a} ne peut pas se offrir un cadeau à lui-même.`;
+    if(f[a])return `${a} a deux cibles forcées.`;f[a]=b;}
+  const taken=Object.values(f);if(new Set(taken).size!==taken.length)return 'Deux personnes ont la même cible forcée.';
+  const free=names.filter(n=>!f[n]),pool=names.filter(n=>!taken.includes(n));
+  for(let t=0;t<2000;t++){
+    const r=[...pool].sort(()=>Math.random()-.5);
+    if(free.every((n,i)=>n!==r[i])){const a={...f};free.forEach((n,i)=>a[n]=r[i]);D.assign=a;D.started=true;return ''}
+  }
+  return 'Impossible avec ces contraintes. Retire une paire forcée.';
+}
+
+/* ---------- rendu ---------- */
+function render(){
+  if(!D)return home();
+  const names=Object.keys(D.players),maxes=names.map(n=>+D.players[n].budget).filter(x=>x>0);
+  const avg=maxes.length?(maxes.reduce((a,b)=>a+b,0)/maxes.length).toFixed(1):'–';
+  const mine=D.players[me];
+  let h=`<h1>la planerie 🍾🚬</h1><p class="sub">Planerie « ${esc(room)} » ${isAdmin?'· 👑 admin':''} <button class="ghost" id="out">Quitter</button></p>`;
+
+  h+=`<div class="card"><h2>Budget 💸</h2><p class="mut">Plafond fixé : <b>${D.max} €</b></p>
+  <p class="mut">Moyenne des budgets annoncés</p><div class="avg">${avg} €</div>`;
+  if(isAdmin&&!D.started)h+=`<div class="row"><input id="mx" type="number" min="1" value="${D.max}"><button id="setmax">Fixer le max</button></div>`;
+  h+='</div>';
+
+  if(D.started){
+    h+=`<div class="card"><h2>Ta cible 🎯</h2>`;
+    if(!D.assign[me])h+=`<p class="mut">Choisis ton nom plus bas pour voir ta cible.</p>`;
+    else if(!shown)h+=`<button class="alt" id="rev">Révéler 👀 (cache l'écran)</button>`;
+    else{const t=D.assign[me],w=D.players[t]||{};
+      h+=`<div class="reveal">Tu offres à<br><b>${esc(t)}</b></div>
+      <p>${esc(w.wish||'Pas de wishlist.')}</p>${w.img?`<img class="big" src="${w.img}" alt="">`:''}
+      <p class="mut">Son budget : ${esc(w.budget||'?')} € max</p><button class="ghost" id="hide">Cacher</button>`}
+    h+='</div>';
+  }
+
+  h+=`<div class="card"><h2>${mine?'Ma wishlist 🎁':'Rejoindre la bande 🌿'}</h2>
+  <input id="nm" placeholder="Ton prénom" value="${esc(me)}" ${mine?'readonly':''}>
+  <textarea id="ws" rows="2" placeholder="Ce que tu veux (ex: un cendrier lumineux, un bob...)">${esc(mine?.wish||'')}</textarea>
+  <input id="bd" type="number" min="1" max="${D.max}" placeholder="Ton budget max (€) ≤ ${D.max}" value="${esc(mine?.budget||'')}">
+  <input id="ph" type="file" accept="image/*">
+  ${mine?.img?`<img class="big" src="${mine.img}" alt="">`:''}
+  <p class="err">${esc(msg)}</p><button id="sv">${mine?'Mettre à jour':'Je rentre 🚬'}</button></div>`;
+
+  h+=`<div class="card"><h2>La bande (${names.length})</h2>`;
+  if(!names.length)h+='<p class="mut">Personne encore. Sois le premier.</p>';
+  names.forEach(n=>{const p=D.players[n];
+    h+=`<div class="p">${p.img?`<img src="${p.img}" alt="">`:'<div class="big" style="width:64px;height:64px;display:grid;place-items:center">🎁</div>'}
+    <div style="flex:1"><b>${esc(n)}</b> ${p.budget?`<span class="tag">${esc(p.budget)} €</span>`:''}<div class="mut">${esc(p.wish||'')}</div></div>
+    ${n!==me&&!isAdmin?`<button class="ghost" data-pick="${esc(n)}">C'est moi</button>`:''}
+    ${isAdmin&&!D.started?`<button class="ghost" data-del="${esc(n)}">✕</button>`:''}</div>`});
+  h+='</div>';
+
+  if(isAdmin){
+    h+=`<div class="card"><h2>Panel admin 👑</h2>`;
+    if(!D.started){
+      h+=`<p class="mut">Forcer des paires (A offre à B). Le reste est tiré au hasard.</p>
+      <div class="row"><select id="fa">${names.map(n=>`<option>${esc(n)}</option>`).join('')}</select>
+      <select id="fb">${names.map(n=>`<option>${esc(n)}</option>`).join('')}</select></div>
+      <button id="addf" class="alt">Forcer la paire</button>`;
+      D.forced.forEach(([a,b],i)=>h+=`<div><span class="tag">${esc(a)} → ${esc(b)}</span><button class="ghost" data-df="${i}">✕</button></div>`);
+      h+=`<p class="err">${esc(msg)}</p><button id="go">🎲 Lancer le tirage</button>`;
+    }else h+=`<p class="mut">Tirage fait. Chacun voit sa cible en choisissant son nom.</p><button class="ghost" id="reset">Annuler le tirage</button>`;
+    h+='</div>';
+  }
+  app.innerHTML=h;bind();
+}
+
+function bind(){
+  const $=id=>document.getElementById(id);
+  $('out').onclick=()=>{if(unsub)unsub();D=null;room=null;isAdmin=false;shown=false;home()};
+  if($('setmax'))$('setmax').onclick=()=>update(d=>d.max=Math.max(1,+$('mx').value||20));
+  if($('rev'))$('rev').onclick=()=>{shown=true;render()};
+  if($('hide'))$('hide').onclick=()=>{shown=false;render()};
+  $('sv').onclick=async()=>{
+    const n=$('nm').value.trim().replace(/[.\/\[\]*~]/g,'');
+    if(!n){msg='Mets ton prénom.';return render()}
+    let img=D.players[n]?.img||'';const f=$('ph').files[0];if(f)img=await compress(f);
+    let b=Math.min(+$('bd').value||0,D.max)||'';
+    msg='';me=n;localStorage.setItem('pl_me',n);
+    await update(d=>{d.players[n]={wish:$('ws').value.trim(),budget:b,img}});
+  };
+  document.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{me=b.dataset.pick;localStorage.setItem('pl_me',me);shown=false;render()});
+  document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>update(d=>{const n=b.dataset.del;delete d.players[n];d.forced=d.forced.filter(p=>!p.includes(n))}));
+  if($('addf'))$('addf').onclick=()=>update(d=>{if($('fa').value!==$('fb').value)d.forced.push([$('fa').value,$('fb').value])});
+  document.querySelectorAll('[data-df]').forEach(b=>b.onclick=()=>update(d=>d.forced.splice(+b.dataset.df,1)));
+  if($('go'))$('go').onclick=()=>update(d=>{D=d;msg=draw();});
+  if($('reset'))$('reset').onclick=()=>update(d=>{d.started=false;d.assign={}});
+}
+home();
+</script>
+</body>
+</html>
